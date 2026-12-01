@@ -3335,3 +3335,24 @@ view (Settings › Developer) shows the testers' toasts and the in-game menu's t
 | `android/app/src/main/java/dev/nxnative/android/MainActivity.java` | 1 | the ignored adb command's toast with Developer view only | `// PEANUTS:` |
 | `android/app/src/main/java/dev/nxnative/android/SidePanel.java` | 4 | the two "DM_CTL is off" notes, the cap line and the frame generation state (`DevView.panel`, `DevView.frameGen`) | `// PEANUTS:` |
 | `android/app/src/main/java/dev/nxnative/android/Lsfg.java` | 2 | "Not in this build" and the mode line through `DevView.panel` | `// PEANUTS:` / `/* PEANUTS */` |
+
+### Vulkan games on Android: a pass-through layer (2026-11-30)
+
+Games that render with Vulkan themselves (`main` imports `vk*`, not `nvnBootstrapLoader`: Super Mario Galaxy and Galaxy 2 on NERD's Hagi, Hades on The
+Forge) had no Android path: `hle_vk.m` is Metal-only and their imports resolved to the unimplemented stubs. On Android the game's code and the phone's
+driver share the AAPCS64 ABI and struct layouts, so the layer passes most calls through unchanged. Super Mario Galaxy 1.3.1 plays at 60 fps on an AYN Thor
+(Turnip 27.0.0-R2): its game note's Android section has what was found.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/hle_vk_android.c` | new | instance / device / queue are the replay's (`V.inst`, `V.dev`, `V.q` under `V.qmu`); `VK_NN_vi_surface` and a swapchain of the layer's own images shown through `vka_present_src`; `vkGet*ProcAddr` from the section `swvkn`; NonUniform on per-vertex UBO array indexing; render passes split around transfers and barriers; once-each logs of unsupported vertex formats and images | `PEANUTS` (file header) |
+| `dm/gfx/vk_android/hle_vk_pass.inc` | new, generated | 140-odd Vulkan 1.0 / 1.1 pass-throughs (`pAllocator` dropped, the host FPCR around all but `vkCmd*`, pipeline and shader creation on the big stack) | `PEANUTS` (header) |
+| `dm/gfx/tools/vk_passthrough_gen.py` | new | writes the `.inc` from `vulkan_core.h`; `--check` | `PEANUTS` |
+| `dm/gfx/vk_android/vka_present.c` | 2 | `vka_present_src` (a frame in a producer's own image, as frame generation's); frame generation skipped for such frames | `PEANUTS begin` / `end`, `PEANUTS:` |
+| `dm/gfx/vk_android/vka.h` | 1 | `vka_present_src` | `PEANUTS:` |
+| `scripts/pack_android.py` | 1 | no NVN shader split for a profile whose `shader_note` says "no NVN shaders" | `PEANUTS:` |
+| `android/app/.../Pack.java` | 1 | `libraryProblem`: no shader library needed for such a pack (`ShaderLibs.noNvnShaders`) | `PEANUTS:` |
+| `android/PORTING.md`, `docs/env_switches.tsv`, `dm/games/010099C022B96000/README.md` | 1 each | the layer, `DM_VKG_NONUNIFORM`, `DM_VKG_RP_SPLIT`, the game's Android section | `PEANUTS` |
+
+Upstream candidate: the whole layer (Banana Native has the same gap on Android). Not done: OpenGL games (`hle_gl.m`), passes with more than one subpass
+split around transfers, a test of `spv_nonuniform` off the device.

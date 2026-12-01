@@ -63,6 +63,27 @@ Update 1.3.1 (v327680) over the base game, SDK 18.3.5. The Wii game (codename Co
 
 - The base game in hand was damaged: 12 MB runs of zeros near the end of its program (147 MB of damaged RomFS: the two WebM prologue movies, which the storybook prologue does not use), while its update was whole. It was packed with the damaged files kept as read.
 
+<!-- PEANUTS begin: Android -->
+## Android
+
+Plays on Android through the Vulkan layer `dm/gfx/vk_android/hle_vk_android.c`, which passes the game's `vk*` calls to the phone's driver: the 3,089
+SPIR-V modules go to the driver as the game makes them (no capture, no translation), and the two geometry shaders run as they are. Checked on an AYN Thor
+(Snapdragon 8 Gen 2, Adreno 740, Android 13) with Turnip 27.0.0-R2: the title, the file select, the Star Festival and the Comet Observatory at 60 fps.
+The pack has no shader library (`shader_note` says "no NVN shaders": `pack_android.py` and the app skip the NVN split and library).
+
+Found on Android:
+
+- **Per-vertex uniform buffer array indices:** the GX vertex shaders pick one of 4 position-matrix blocks per vertex. Adreno's compilers read one vertex's
+  block for its whole wave unless the access is decorated `NonUniform`: Mario (a skinned model) was stretched across the screen while the scenery was
+  right. `vkCreateShaderModule` adds the decoration (about 6% of the modules; `DM_VKG_NONUNIFORM=0` turns it off).
+- **Copies and barriers inside a render pass** (as on the Mac): on a tiler they read the pass's attachments before they leave tile memory. The layer ends
+  the pass around them and resumes it with its attachments loaded (`DM_VKG_RP_SPLIT=0` turns it off).
+- **The picture is turned over** unless the present is told the window origin is upper left (`mtl_set_origin_lower_left(0)` at swapchain creation).
+- Not a bug: the early Comet Observatory's unpowered sections are dark silhouettes (the same in Eden).
+
+Not checked on Android: Qualcomm's own driver, other phones, the storybook, Galaxy 2 (its profile wants update 1.4.0), long play sessions.
+<!-- PEANUTS end -->
+
 ## Mac routes
 
 - From a fresh save, `DM_KEYS="f1500:A,f1950:T0.373x0.70,f2300:A,f2700:A,f3200:A,f3600:LRight,f3800:A,f4200:T0.247x0.426,f4500:A,f4800:LRight,f5000:A,f5400:T0.659x0.366,f5800:A,f6200:LRight,f6400:A,f7000:A,f8000:A,f9000:A,f10000:A,f11000:A"` creates file 1 (Mario icon, Regular Mode) and plays the storybook prologue into the Star Festival (about frame 12,000).

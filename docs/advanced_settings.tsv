@@ -457,6 +457,8 @@ DM_UE_TEXTURE_POOL	internal	Memory			text			both						Mac or iOS only
 DM_USER	developer	Game			text			both						
 DM_USERS	developer	Game			text			both						
 DM_USER_IMAGES	developer	Game			text			both						
+DM_VKG_NONUNIFORM	developer	Graphics			text			both						
+DM_VKG_RP_SPLIT	developer	Graphics			text			both						
 DM_VK_ADPF	developer	Graphics			text			both						
 DM_VK_ADPF_GPU	developer	Graphics			text			both						
 DM_VK_ADPF_PIPELINE	developer	Graphics			text			both						
