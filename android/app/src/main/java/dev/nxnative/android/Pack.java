@@ -175,6 +175,7 @@ final class Pack {
 
     /** Why the game (titleId) would draw nothing with this pack folder, in one sentence; null when it has this APK's shader library built from that game's profile */
     static String libraryProblem(File dir, String titleId) {
+        if (ShaderLibs.noNvnShaders(dir)) return null;   // PEANUTS: a Vulkan or OpenGL game (its game.tsv in the pack says so) has no NVN shader library; its shaders reach the driver at run time
         Profile prof = Profile.of(titleId);
         String inputs = prof == null ? "unknown" : prof.shaderInputs;
         File lib = libraryOf(dir);
