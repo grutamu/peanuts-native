@@ -63,6 +63,23 @@ Update 1.3.1 (v327680) over the base game, SDK 18.3.5. The Wii game (codename Co
 
 - The base game in hand was damaged: 12 MB runs of zeros near the end of its program (147 MB of damaged RomFS: the two WebM prologue movies, which the storybook prologue does not use), while its update was whole. It was packed with the damaged files kept as read.
 
+## Android
+
+Plays on Android through the guest Vulkan path (`dm/gfx/vk_android/vka_guest.c`, the profile's `guest_vulkan` row): the game's `vk*` calls go to the phone's
+loader and driver, and Hagi's SPIR-V, made at run time from the RomFS's pipeline database, goes to the driver as it is (no capture, no translation; the two
+geometry shaders run as they are). Checked on an AYN Thor (Snapdragon 8 Gen 2, Adreno 740, Android 13) with Turnip 27.0.0-R2: the title, the file select,
+the Star Festival and the Comet Observatory at 60 fps.
+
+Found on Android ([Guest Vulkan on Android](../../../docs/reference/rendering.md#guest-vulkan-on-android)):
+
+- [Surface limits a Switch game checks](../../../docs/reference/rendering.md#surface-limits-a-switch-game-checks-guest-vulkan): 2 images, OPAQUE alpha, INHERIT (an assert at `main+0x4d26e0` without them).
+- [Per-vertex indexing of uniform buffer arrays](../../../docs/reference/rendering.md#per-vertex-indexing-of-uniform-buffer-arrays-guest-vulkan): Mario stretched across the screen without `NonUniform`.
+- [Transfers and barriers inside a render pass](../../../docs/reference/rendering.md#transfers-and-barriers-inside-a-render-pass-guest-vulkan).
+- [More Android images than the guest asked for](../../../docs/reference/rendering.md#more-android-images-than-the-guest-asked-for-guest-vulkan): 5 for its 2; the swapchain was made again every few frames.
+- Not a bug: the early Comet Observatory's unpowered sections are dark silhouettes (the same in Eden).
+
+Not checked on Android: Qualcomm's own driver, other phones, the storybook, long sessions, Galaxy 2 (its profile wants update 1.4.0).
+
 ## Mac routes
 
 - From a fresh save, `DM_KEYS="f1500:A,f1950:T0.373x0.70,f2300:A,f2700:A,f3200:A,f3600:LRight,f3800:A,f4200:T0.247x0.426,f4500:A,f4800:LRight,f5000:A,f5400:T0.659x0.366,f5800:A,f6200:LRight,f6400:A,f7000:A,f8000:A,f9000:A,f10000:A,f11000:A"` creates file 1 (Mario icon, Regular Mode) and plays the storybook prologue into the Star Festival (about frame 12,000).

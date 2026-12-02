@@ -23,6 +23,9 @@ package	v327680
 shader_versions	v327680
 
 # ---- Graphics ----
+# on Android the guest's Vulkan goes straight to the phone's loader/driver (dm/gfx/vk_android/vka_guest.c, DM_GUEST_VULKAN): Hagi's SPIR-V, made at
+# run time from the RomFS's pipeline database, is the driver's input as it is (no capture). guest_vulkan <main build>: that path for this build only
+guest_vulkan	9d08cadcbcc1cea428381745291f8bc2
 # main imports Vulkan, not NVN: the host's Vulkan layer (dm/gfx/vk/hle_vk.m). Hagi generates its GX shaders as SPIR-V at run time from data/database/pip/pipelineDB.pip during "Initializing system...":
 # 3,089 modules with the 56 built into main, and the RomFS has no SPIR-V file, so the NSP script captures them by booting the game on the Mac (vk_capture.tsv lists the keys); vk_shaders.py translates the capture
 
