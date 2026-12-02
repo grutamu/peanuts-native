@@ -18,11 +18,16 @@ pad_layout	full
 op_mode	handheld
 
 # ---- Versions ----
+# 1.3.1 (v327680) added for Android: the same subsdk0 and sdk as 1.4.0, so the SDK-wide cuts reach it; the tables and vk_capture.tsv are 1.4.0's
+build	v327680	1.3.1	main=7ff9f6fe1d509c76153e927e2a6cf8cc	subsdk0=8a72a4dcbfd375d2952288284259da94	sdk=6075151627016eef437c1312f2e3ed56
 build	v393216	1.4.0	main=4c4513d976582b4a7a766401a8ea6dbf	subsdk0=8a72a4dcbfd375d2952288284259da94	sdk=6075151627016eef437c1312f2e3ed56
 package	v393216
 shader_versions	v393216
 
 # ---- Graphics ----
+# on Android the guest's Vulkan goes straight to the phone's loader/driver (dm/gfx/vk_android/vka_guest.c, DM_GUEST_VULKAN) as for Super Mario Galaxy:
+# Hagi's SPIR-V, made at run time, is the driver's input as it is (no capture). guest_vulkan <main build>…: that path for these builds only (1.3.1, 1.4.0)
+guest_vulkan	7ff9f6fe1d509c76153e927e2a6cf8cc	4c4513d976582b4a7a766401a8ea6dbf
 # main imports Vulkan, not NVN: the host's Vulkan layer (dm/gfx/vk/hle_vk.m). Hagi generates its GX shaders as SPIR-V at run time, and the RomFS has no SPIR-V file,
 # so the NSP script captures them by booting the game on the Mac (vk_capture.tsv lists the keys); vk_shaders.py translates the capture
 

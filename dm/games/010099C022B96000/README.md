@@ -78,7 +78,10 @@ Found on Android ([Guest Vulkan on Android](../../../docs/reference/rendering.md
 - [More Android images than the guest asked for](../../../docs/reference/rendering.md#more-android-images-than-the-guest-asked-for-guest-vulkan): 5 for its 2; the swapchain was made again every few frames.
 - Not a bug: the early Comet Observatory's unpowered sections are dark silhouettes (the same in Eden).
 
-Not checked on Android: Qualcomm's own driver, other phones, the storybook, long sessions, Galaxy 2 (its profile wants update 1.4.0).
+Also seen on Android (2026-12-01, the same phone and driver): the storybook prologue, 60 fps, run p50 16.62 / p95 18.88 ms over 2 min. Galaxy 2 plays on the
+same path: [its note](../0100FD8022DAA000/README.md#android).
+
+Not checked on Android: Qualcomm's own driver, other phones, long sessions.
 
 ## Mac routes
 

@@ -50,6 +50,25 @@ Mac repro of both: `DM_OE_SCRIPT=bg=1@20,bg=0@25`. The game froze after switchin
 
 - The base game in hand fails the hash check on `data/texture_replace/MarioGalaxy.hix` and `MarioGalaxy_Sub.har`; it was packed with those files kept as read.
 
+## Android
+
+Plays on Android through the guest Vulkan path as [Super Mario Galaxy](../010099C022B96000/README.md#android) does (`dm/gfx/vk_android/vka_guest.c`, the
+profile's `guest_vulkan` row): Hagi's SPIR-V goes to the phone's driver as it is, so `vk_capture.tsv` and the shader tables are not used on Android.
+Everything Galaxy needed on that path carries over unchanged; Galaxy 2 needed no fix of its own. Two builds, both on the `guest_vulkan` row:
+
+| Build | `main` | Checked on Android |
+|---|---|---|
+| 1.3.1 (v327680) | `7ff9f6fe1d509c76153e927e2a6cf8cc` | the title, the file select (a new file by touch: icon, Regular Mode), the opening and the first storybook stage into the Luma scene: 60 fps, run p50 16.62 / p95 19.88 / max 234 ms over 4 min (14,390 frames; the max at boot, 35 to 44 ms afterwards) |
+| 1.4.0 (v393216) | `4c4513d976582b4a7a766401a8ea6dbf` | the title, the file select and the same storybook stage from 1.3.1's save: 60 fps, run p50 16.62 / p95 19.62 / max 42 ms over 2.5 min (9,003 frames) |
+
+Both on an AYN Thor (Snapdragon 8 Gen 2, Adreno 740, Android 13) with Turnip 27.0.0-R2; one Android swapchain per run (5 images for the guest's 2), no crash.
+1.3.1 has the same `subsdk0` and `sdk` as 1.4.0, so the SDK-wide cuts of [What it needs](#what-it-needs) reach it unchanged (the same `sdk.cuts.tsv`); the
+`main` offsets in this note are 1.4.0's and were not carried over to 1.3.1 (no profile rule uses them).
+
+Not checked on Android: Qualcomm's own driver, other phones, long sessions, past the storybook stage. The file select's icon and mode screens show a regular
+brick-like pattern over their blurred background (not on the dialogs over it); Galaxy's own screens show a striped one on Android, so it is likely the game's
+design, but it was not compared with the Mac or a console.
+
 ## Mac routes
 
 - From a fresh save, `DM_KEYS="f1600:A,f2000:T0.268x0.579,f2400:T0.641x0.778,f2800:T0.128x0.426,f3200:T0.641x0.778,f3600:T0.659x0.366,f4000:T0.8125x0.889,f4500:A*6/300,f6000:LRight+A~1.2*200/100,f6050:Y*200/100"` creates file 1 (Mario icon, Regular Mode), plays the opening and walks the first storybook stage to the spin tutorial and on (about frame 11,000). `DM_KEYS` runs its steps one after another, so a hold blocks the steps after it: walking and jumping go in one step (`LRight+A`).
@@ -63,6 +82,7 @@ General host changes first needed here; each applies to every game:
 - **Vulkan acquire and the vsync event thread follow the display link** (`mtl_link_wait_tick`, `mtl_link_wait_vsync`): [Vulkan acquire and vsync event follow the display link](../../../docs/reference/frame-rate.md#vulkan-acquire-and-vsync-event-follow-the-display-link).
 - **Focus message 15 only under focus handling modes 1 and 2** (`hle_oe.c`) and **the guest clock waits in the background** (`guest_clock_read_wait`): [Focus handling mode decides whether focus changes are notified](../../../docs/reference/services.md#focus-handling-mode-decides-whether-focus-changes-are-notified), [Guest clock reads wait while the app is in the background](../../../docs/reference/services.md#guest-clock-reads-wait-while-the-app-is-in-the-background).
 - **A yield whose callee-saved registers moved counts as progress** (`thr_yield`; this game's poll keeps them): [Yields that make progress return at once](../../../docs/reference/threads.md#yields-that-make-progress-return-at-once-thr_yield).
+- **`guest_vulkan` lists several `main` builds** (`pack_android.py`, `build.gradle`, `Pack.java`): [A guest Vulkan game's other update was refused](../../../docs/reference/rendering.md#a-guest-vulkan-games-other-update-was-refused-guest-vulkan).
 
 ## Open
 
