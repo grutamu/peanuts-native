@@ -1475,6 +1475,41 @@ A game that renders with Vulkan (a profile's `guest_vulkan` or `guest_spirv` row
 - **Cause:** the host's frame limiter waits in the NVN present (`nvnQueuePresentTexture`), which a guest Vulkan game never calls.
 - **Fix:** the guest's `vkQueuePresentKHR` calls `dm_fps_lock_tick` before it holds the window, so `fps_limit`, `DM_FPS_LIMIT` and the in-game panel's cap apply as for an NVN game. A `guest frame times` line every 30 s gives p50 / p95 / max for the last 30 s and the whole run.
 
+### Per-vertex indexing of uniform buffer arrays (guest Vulkan)
+
+- **Symptom:** skinned models are stretched across the screen (Mario in the Star Festival) while the scenery, drawn with one matrix a draw, is right.
+- **Cause:** Hagi's GX vertex shaders read the Wii's matrix memory as arrays of uniform buffers and pick the block per vertex. NVIDIA's hardware takes a non-uniform index as it comes; Vulkan wants the access decorated `NonUniform`, and Adreno's compilers (Turnip's and Qualcomm's) otherwise read one vertex's block for the whole wave.
+- **Fix:** `vkCreateShaderModule` decorates each access chain into a Uniform array of Block structs with a non-constant index, and the chains and loads made from it, `NonUniform`, with the capabilities (and `SPV_EXT_descriptor_indexing` below SPIR-V 1.5): `vka_guest_nonuniform.h`, `guest shader modules: N with per-vertex uniform buffer array indexing made NonUniform`. The game's device gets `VK_EXT_descriptor_indexing` with `shaderUniformBufferArrayNonUniformIndexing` when the phone has it and the game chains no descriptor indexing features of its own; without it the modules go as they are. `DM_GUEST_VK_NONUNIFORM=0` turns both off.
+- **Found on:** [Super Mario Galaxy](../../dm/games/010099C022B96000/README.md).
+
+### Transfers and barriers inside a render pass (guest Vulkan)
+
+- **Symptom:** effects that copy the frame (Hagi's EFB copies) read what memory held before the render pass; `guest render pass suspended around a transfer or barrier` counts them.
+- **Cause:** the game records `vkCmdCopyImage` and pipeline barriers between `vkCmdBeginRenderPass` and `vkCmdEndRenderPass`, which Vulkan does not allow and NVIDIA's driver runs. On a tiler the pass's attachments are in tile memory until it ends. The Mac's Vulkan layer meets the same ([Copies inside a render pass](#copies-inside-a-render-pass)).
+- **Fix:** such a command suspends the pass (ends it, the attachments stored), runs as recorded, and the next command that needs the pass resumes it with a variant whose attachments are loaded (`vka_guest_rpsplit.h`). A pass that has been suspended once begins from then on as a variant that stores every attachment. Single-subpass passes without input or resolve attachments only. `DM_GUEST_VK_RP_SPLIT=0` turns it off.
+- **Found on:** [Super Mario Galaxy](../../dm/games/010099C022B96000/README.md).
+
+### Surface limits a Switch game checks (guest Vulkan)
+
+- **Symptom:** `CRASH sig=4` at `main+0x4d26e0` (a stripped assert) right after `guest surface: Android surface on window`, before any swapchain.
+- **Cause:** the game checks the surface's capabilities against the VI surface's: it asks for 2 images, OPAQUE alpha and the INHERIT transform. The Thor's Android surface says at least 3 images and offers INHERIT alpha only.
+- **Fix:** the capabilities the guest sees allow 2 images, OPAQUE alpha and INHERIT (`guest surface caps for the guest`). The guest's images are the host's own; the Android swapchain under them gets what the Android surface allows (`swap_window`).
+- **Found on:** [Super Mario Galaxy](../../dm/games/010099C022B96000/README.md).
+
+### More Android images than the guest asked for (guest Vulkan)
+
+- **Symptom:** the Android swapchain is made again every few frames (`guest swapchain: the Android present gave -1000000000`, 1,491 swapchains in a minute); the game still renders at 60 fps, but those frames are not shown.
+- **Cause:** Android may give more images than the guest asked for, whatever `minImageCount` (5 for Galaxy's 2). The guest's image was its real image's index modulo its count, and its present went to the real image of the guest's index: often one no acquire had taken, which Android answers `VK_ERROR_OUT_OF_DATE_KHR`. A game that gets exactly its count (Hades on the Thor) never meets it.
+- **Fix:** an acquire gives the guest an image it does not hold and remembers the real image it took; the present goes to that one (`GSwap.real_of`). One swapchain for the run; p95 frame time 21 to 18 ms.
+- **Found on:** [Super Mario Galaxy](../../dm/games/010099C022B96000/README.md).
+
+### A guest Vulkan game's other update was refused (guest Vulkan)
+
+- **Symptom:** the pack step stops with `guest_vulkan does not identify the rewritten main build` for an update other than the one the profile's `guest_vulkan` row names; the launcher's message for such a pack is `This pack is not for the registered guest Vulkan build.`
+- **Cause:** the row took exactly one `main` build ID (`pack_android.py` `verified_guest_bank`, `build.gradle` `shaderInputsOf`, `Pack.java` `embeddedShaders`), so a game checked on two updates could have the path for only one of them.
+- **Fix:** `guest_vulkan <main build> [<main build>…]`: one row listing every `main` the path was checked on; the profile line carries them as `vulkan:<id>,<id>` and the pack and the launcher take a pack whose `main` is any of them and refuse every other. `dm/tools/tests/test_android_guest_vk.py` checks that each listed build has a `build` row.
+- **Found on:** [Super Mario Galaxy 2](../../dm/games/0100FD8022DAA000/README.md) (1.3.1 and 1.4.0).
+
 ## OpenGL layer
 
 Digimon Story Cyber Sleuth: Complete Edition (Media.Vision's MVGL engine, SDK 6.4.0) and Balatro (LÖVE 11.4, "love-nx", with SDL and LuaJIT) render with **NVIDIA's desktop OpenGL 4.5 core profile through EGL**, not NVN. The host implements GL itself on Metal (`dm/gfx/gl/hle_gl.m`), as it does Vulkan for Hades; NVIDIA's GL driver (`subsdk0`) is not loaded. Balatro's graphics module is LÖVE's own OpenGL backend, so its choices follow what the context reports.

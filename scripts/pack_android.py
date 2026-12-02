@@ -56,8 +56,8 @@ def write_lf(path, text):   # a text file with '\n' line ends in UTF-8 on every 
 # PEANUTS: direct Vulkan titles supply shader modules themselves, not an NVN library.
 def verified_guest_bank(g, out, main_id):
     vk = g.values('guest_vulkan')   # PEANUTS: SPIR-V from RomFS files (Hades): the main build alone identifies the guest Vulkan build
-    if vk:
-        if len(vk) != 1 or len(vk[0]) != 1 or vk[0][0] != main_id:
+    if vk:   # one row: every main build the path was checked on
+        if len(vk) != 1 or not vk[0] or main_id not in vk[0]:
             raise Error('guest_vulkan does not identify the rewritten main build')
         print(f'guest Vulkan: main build {main_id} draws with its own SPIR-V (RomFS), no NVN shader library')
         return True

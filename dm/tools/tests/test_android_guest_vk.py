@@ -91,22 +91,27 @@ int main(void) {
                     pack_android.verified_guest_bank(G(rows), out, main)
 
     def test_packer_guest_vulkan_row(self):
-        # PEANUTS (Hades): guest_vulkan <main build>: SPIR-V from RomFS files; only the main build is checked, one row with one value.
+        # PEANUTS (Hades): guest_vulkan <main build>: SPIR-V from RomFS files; only the main build is checked, one row of one or more main builds.
         class G:
             def __init__(self, rows): self.rows = rows
             def values(self, key): return self.rows if key == 'guest_vulkan' else []
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             self.assertTrue(pack_android.verified_guest_bank(G([['aa']]), out, 'aa'))
-            for rows, main in (([['aa']], 'bb'), ([['aa'], ['aa']], 'aa'), ([['aa', 'bb']], 'aa'), ([['aa']], None)):
+            self.assertTrue(pack_android.verified_guest_bank(G([['aa', 'bb']]), out, 'bb'))
+            for rows, main in (([['aa']], 'bb'), ([['aa'], ['aa']], 'aa'), ([['aa', 'bb']], 'cc'), ([['aa']], None), ([[]], 'aa')):
                 with self.assertRaises(pack_android.Error):
                     pack_android.verified_guest_bank(G(rows), out, main)
-        # the Hades profile's row names its v589824 main build
+        # every guest_vulkan profile's row names main builds of its build rows (Hades's must have one)
         root = Path(__file__).resolve().parents[3]
-        rows = [l.split('\t') for l in (root / 'dm/games/0100535012974000/game.tsv').read_text().splitlines() if l.startswith('guest_vulkan\t')]
-        builds = [l for l in (root / 'dm/games/0100535012974000/game.tsv').read_text().splitlines() if l.startswith('build\t')]
-        self.assertEqual(len(rows), 1)
-        self.assertTrue(any(f'main={rows[0][1]}' in b for b in builds))
+        for tsv in sorted((root / 'dm/games').glob('*/game.tsv')):
+            lines = tsv.read_text().splitlines()
+            rows = [l.split('\t') for l in lines if l.startswith('guest_vulkan\t')]
+            if not rows and tsv.parent.name != '0100535012974000': continue
+            builds = [l for l in lines if l.startswith('build\t')]
+            self.assertEqual(len(rows), 1, tsv)
+            for main in rows[0][1:]:
+                self.assertTrue(any(f'main={main}' in b for b in builds), (tsv, main))
 
     def test_present_frame_limit(self):
         # PEANUTS (Hades): the guest's present waits for the host's frame limit before it holds the window, and a guest Vulkan profile gets the limit rows.

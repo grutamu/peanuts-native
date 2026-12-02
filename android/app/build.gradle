@@ -120,9 +120,9 @@ def shaderInputsOf = { String game ->
     }
     def vk = tsvRows(game, 'guest_vulkan')  // PEANUTS: a guest Vulkan game whose SPIR-V is RomFS files (Hades): locked to its main build
     if (!vk.isEmpty()) {
-        if (vk.size() != 1 || vk[0].size() != 2 || !(vk[0][1] ==~ /[0-9a-f]{32}/))
-            throw new GradleException("$game: guest_vulkan requires one main build ID")
-        return 'vulkan:' + vk[0][1]
+        if (vk.size() != 1 || vk[0].size() < 2 || vk[0].drop(1).any { !(it ==~ /[0-9a-f]{32}/) })   // one or more main builds
+            throw new GradleException("$game: guest_vulkan requires main build IDs")
+        return 'vulkan:' + vk[0].drop(1).join(',')
     }
     try { def r = providers.exec { commandLine('python3', new File(repo, 'dm/gfx/tools/dmsh_chain.py').path, '--inputs'); environment('DM_GAME', game); ignoreExitValue = true }.standardOutput.asText.get().trim(); r ==~ /[0-9a-f]{12}/ ? r : 'unknown' } catch (Exception e) { 'unknown' }
 }

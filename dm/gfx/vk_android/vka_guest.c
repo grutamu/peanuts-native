@@ -6,6 +6,7 @@
 #include "vka_guest_ext.h"
 #include "vka_guest_crop.h"
 #include "game_profile.h"
+#include "vka_guest_nonuniform.h"
 #include <dlfcn.h>
 
 static void *loader;
@@ -32,14 +33,15 @@ static VkResult fp_vkCreateGraphicsPipelines(VkDevice d, VkPipelineCache c, uint
 }
 GUEST_BIGSTACK(fp_vkCreateGraphicsPipelines)
 // The other calls the host FPCR matters for: (name, return, params, args)
+// vkCreateShaderModule has a wrapper of its own below (fp_vkCreateShaderModule: the NonUniform rewrite)
 #define GUEST_FP(X) \
-    X(vkCreateShaderModule, VkResult, (VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *out), (d, ci, NULL, out)) \
     X(vkCreateComputePipelines, VkResult, (VkDevice d, VkPipelineCache c, uint32_t n, const VkComputePipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *out), (d, c, n, ci, NULL, out)) \
     X(vkDeviceWaitIdle, VkResult, (VkDevice d), (d)) \
     X(vkWaitForFences, VkResult, (VkDevice d, uint32_t n, const VkFence *f, VkBool32 all, uint64_t t), (d, n, f, all, t)) \
     X(vkEnumeratePhysicalDevices, VkResult, (VkInstance i, uint32_t *n, VkPhysicalDevice *out), (i, n, out)) \
     X(vkCreatePipelineCache, VkResult, (VkDevice d, const VkPipelineCacheCreateInfo *ci, const VkAllocationCallbacks *a, VkPipelineCache *out), (d, ci, NULL, out))
 #define UNPAREN(...) __VA_ARGS__
+static int env_off(const char *v) { return v && !strcmp(v, "0"); }   // a switch set to 0
 #define FP_WRAP(f, ret, params, args) static PFN_##f fpreal_##f;                                     \
     static ret fp_##f params __attribute__((used));                                                   \
     static ret fp_##f params { FP_IN; ret r = fpreal_##f args; FP_OUT; return r; }                   \
@@ -68,13 +70,54 @@ GUEST_BIGSTACK(fp_vkQueueWaitIdle)
 static PFN_vkCreateDevice fpreal_vkCreateDevice;
 static VkPhysicalDevice last_physical; static VkDevice last_device;
 static VkResult fp_vkCreateDevice(VkPhysicalDevice p, const VkDeviceCreateInfo *ci, const VkAllocationCallbacks *a, VkDevice *out) __attribute__((used));
+// the shader modules' NonUniform (vka_guest_nonuniform.h) needs shaderUniformBufferArrayNonUniformIndexing in the device. A Switch
+// game asks for Vulkan 1.1, so it comes with VK_EXT_descriptor_indexing, added to the game's device when the phone has it and the game did not chain its own
+static int nonuniform_ok;
+static PFN_vkGetPhysicalDeviceFeatures2 features2;
 static VkResult fp_vkCreateDevice(VkPhysicalDevice p, const VkDeviceCreateInfo *ci, const VkAllocationCallbacks *a, VkDevice *out) {
-    FP_IN; VkResult r = fpreal_vkCreateDevice(p, ci, NULL, out); FP_OUT;
-    VLOG("guest vkCreateDevice: %d (%u queue families, %u extensions)", r, ci ? ci->queueCreateInfoCount : 0, ci ? ci->enabledExtensionCount : 0);
+    VkDeviceCreateInfo c2 = *ci; const char *ext[64]; int added = 0, own = 0;
+    VkPhysicalDeviceDescriptorIndexingFeatures want = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES};
+    for (const VkBaseInStructure *b = ci->pNext; b; b = b->pNext)
+        if (b->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES || b->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES) own = 1;
+    if (!own && features2 && ci->enabledExtensionCount < 63 && !env_off(getenv("DM_GUEST_VK_NONUNIFORM"))) {
+        VkPhysicalDeviceDescriptorIndexingFeatures have = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES};
+        VkPhysicalDeviceFeatures2 f2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &have};
+        features2(p, &f2);
+        if (have.shaderUniformBufferArrayNonUniformIndexing) {
+            int listed = 0;
+            for (uint32_t i = 0; i < ci->enabledExtensionCount; i++) { ext[i] = ci->ppEnabledExtensionNames[i]; if (!strcmp(ext[i], VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME)) listed = 1; }
+            c2.enabledExtensionCount = ci->enabledExtensionCount;
+            if (!listed) ext[c2.enabledExtensionCount++] = VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME;
+            c2.ppEnabledExtensionNames = ext;
+            want.shaderUniformBufferArrayNonUniformIndexing = VK_TRUE; want.pNext = (void *)ci->pNext; c2.pNext = &want; added = 1;
+        }
+    }
+    FP_IN; VkResult r = fpreal_vkCreateDevice(p, &c2, NULL, out); FP_OUT;
+    if (r != VK_SUCCESS && added) { FP_IN; r = fpreal_vkCreateDevice(p, ci, NULL, out); FP_OUT; added = 0; }   // as the game asked, without it
+    nonuniform_ok = r == VK_SUCCESS && added;
+    VLOG("guest vkCreateDevice: %d (%u queue families, %u extensions)%s", r, ci ? ci->queueCreateInfoCount : 0, ci ? ci->enabledExtensionCount : 0,
+         nonuniform_ok ? "; non-uniform uniform buffer indexing on" : own ? "; the game chains its own descriptor indexing features" : "");
     if (r == VK_SUCCESS) { last_physical = p; last_device = *out; }
     return r;
 }
 GUEST_BIGSTACK(fp_vkCreateDevice)
+// each module with per-vertex indexing of uniform buffer arrays gets NonUniform (vka_guest_nonuniform.h); others go as they are
+static PFN_vkCreateShaderModule fpreal_vkCreateShaderModule;
+static VkResult fp_vkCreateShaderModule(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *out) __attribute__((used));
+static VkResult fp_vkCreateShaderModule(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *out) {
+    size_t nn = 0; int marked = 0;
+    uint32_t *patched = nonuniform_ok ? guest_spv_nonuniform(ci->pCode, ci->codeSize / 4, &nn, &marked) : NULL;
+    VkShaderModuleCreateInfo c2 = *ci; if (patched) { c2.pCode = patched; c2.codeSize = nn * 4; }
+    FP_IN; VkResult r = fpreal_vkCreateShaderModule(d, &c2, NULL, out); FP_OUT;
+    if (patched) {
+        static _Atomic int np; int k = atomic_fetch_add(&np, 1) + 1;
+        if (k <= 2 || !(k & (k - 1))) VLOG("guest shader modules: %d with per-vertex uniform buffer array indexing made NonUniform (this one: %d ids)", k, marked);
+        if (r != VK_SUCCESS) VRED("guest vkCreateShaderModule %d on a module with NonUniform added", r);
+        free(patched);
+    }
+    return r;
+}
+GUEST_BIGSTACK(fp_vkCreateShaderModule)
 #define GUEST_WSI(X) X(vkQueuePresentKHR) X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkDestroySurfaceKHR) X(vkAcquireNextImageKHR) \
     X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) X(vkGetPhysicalDeviceSurfaceFormatsKHR) X(vkGetPhysicalDeviceSurfacePresentModesKHR) \
     X(vkGetSwapchainImagesKHR) X(vkGetDeviceQueue)
@@ -82,6 +125,7 @@ GUEST_BIGSTACK(fp_vkCreateDevice)
 GUEST_WSI(DECLARE)
 #undef DECLARE
 static pthread_once_t once = PTHREAD_ONCE_INIT;
+#include "vka_guest_rpsplit.h"
 
 static void load_noalloc(void);
 static void load_proxy(void);
@@ -100,7 +144,10 @@ static void open_loader(void) {
     LOADFP(vkCreateDevice, , , )
     LOADFP(vkQueueSubmit, , , )
     LOADFP(vkQueueWaitIdle, , , )
+    LOADFP(vkCreateShaderModule, , , )
 #undef LOADFP
+    features2 = (PFN_vkGetPhysicalDeviceFeatures2)dlsym(loader, "vkGetPhysicalDeviceFeatures2");
+    rs_load(loader, !env_off(getenv("DM_GUEST_VK_RP_SPLIT")));
 #define LOAD(f) real_##f = (PFN_##f)dlsym(loader, #f); if (!real_##f) die("[RED] guest Vulkan: selected loader lacks " #f);
     GUEST_WSI(LOAD)
 #undef LOAD
@@ -147,6 +194,7 @@ typedef struct GSwap {
     VkSwapchainKHR real; uint64_t epoch; uint32_t nreal; VkImage img[GMAX]; VkSemaphore copied[GMAX], acq[GMAX]; uint32_t acq_at;
     uint32_t n; VkImage proxy[GMAX]; VkDeviceMemory mem[GMAX]; VkFence done[GMAX]; int busy[GMAX];
     uint32_t family; VkQueue cq; VkCommandPool pool; VkCommandBuffer cb[GMAX];
+    uint32_t real_of[GMAX]; int held[GMAX];   // the real image each guest image was acquired from, and which the guest holds
 } GSwap;
 static GSurf *surfaces; static GSwap *swaps;
 static pthread_mutex_t present_mu = PTHREAD_MUTEX_INITIALIZER;   // the surface / swapchain lists and every real swapchain call but the acquire
@@ -365,7 +413,25 @@ static void guest_vkGetDeviceQueue(VkDevice d, uint32_t family, uint32_t index, 
     if (g && surf_window(g) && vka_guest_begin_wsi(g->epoch)) { VkSurfaceKHR rs = g->real; r = real_##name args; vka_guest_end_wsi(); } \
     pthread_mutex_unlock(&present_mu); return r; }
 SURFACE_QUERY(vkGetPhysicalDeviceSurfaceSupportKHR, (VkPhysicalDevice d, uint32_t queue, VkSurfaceKHR s, VkBool32 *out), (d, queue, rs, out))
-SURFACE_QUERY(vkGetPhysicalDeviceSurfaceCapabilitiesKHR, (VkPhysicalDevice d, VkSurfaceKHR s, VkSurfaceCapabilitiesKHR *out), (d, rs, out))
+// what a Switch's VI surface allows and an Android surface may not, which Galaxy checks before it makes its swapchain (an assert,
+// main+0x4d26e0, a stripped trap): 2 images (it asks for 2; the Thor's Android surface says at least 3) and OPAQUE alpha (the Thor's offers INHERIT only), with
+// INHERIT among the transforms (it asks for INHERIT; the Thor's lists it). The guest's images are this file's own (GSwap), copied into the Android swapchain at
+// each present, and swap_window gives that one what the Android surface allows, so these limits are the guest's only
+static VkResult guest_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(VkPhysicalDevice d, VkSurfaceKHR s, VkSurfaceCapabilitiesKHR *out) {
+    pthread_mutex_lock(&present_mu);
+    GSurf *g = surf_of(s); VkResult r = VK_ERROR_SURFACE_LOST_KHR;
+    if (g && surf_window(g) && vka_guest_begin_wsi(g->epoch)) { r = real_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(d, g->real, out); vka_guest_end_wsi(); }
+    pthread_mutex_unlock(&present_mu);
+    if (r != VK_SUCCESS) return r;
+    VkSurfaceCapabilitiesKHR a = *out;
+    out->supportedTransforms |= VK_SURFACE_TRANSFORM_INHERIT_BIT_KHR;
+    out->supportedCompositeAlpha |= VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    if (out->minImageCount > 2) out->minImageCount = 2;
+    static int told; if (!told++)
+        VLOG("guest surface caps for the guest: images from %u (Android %u), transforms 0x%x (Android 0x%x), alpha 0x%x (Android 0x%x)",
+             out->minImageCount, a.minImageCount, out->supportedTransforms, a.supportedTransforms, out->supportedCompositeAlpha, a.supportedCompositeAlpha);
+    return r;
+}
 SURFACE_QUERY(vkGetPhysicalDeviceSurfaceFormatsKHR, (VkPhysicalDevice d, VkSurfaceKHR s, uint32_t *n, VkSurfaceFormatKHR *out), (d, rs, n, out))
 SURFACE_QUERY(vkGetPhysicalDeviceSurfacePresentModesKHR, (VkPhysicalDevice d, VkSurfaceKHR s, uint32_t *n, VkPresentModeKHR *out), (d, rs, n, out))
 #undef SURFACE_QUERY
@@ -402,8 +468,13 @@ static VkResult guest_vkAcquireNextImageKHR(VkDevice d, VkSwapchainKHR h, uint64
         // An infinite acquire on a disappearing window must not deadlock surfaceDestroyed: the driver is asked in slices
         VkResult r = real_acquire(s, left < slice ? left : slice, sem, f, &j);
         if (r == VK_SUCCESS) {
-            uint32_t i = j % s->n;
+            // Android may give more real images than the guest asked for (5 for Galaxy's 2, even at minImageCount 1). The guest
+            // gets an image of its own it does not hold, and its present goes to the real image this acquire took: real image i, presented for guest image i,
+            // was often one nobody had acquired, and Android answered OUT_OF_DATE (Galaxy's swapchain was made again 1,491 times in a minute)
             pthread_mutex_lock(&present_mu);
+            uint32_t i = j % s->n;
+            for (uint32_t k = 0; s->held[i] && k < s->n; k++) i = (i + 1) % s->n;
+            s->real_of[i] = j; s->held[i] = 1;
             if (s->busy[i]) { FP_IN; fpreal_vkWaitForFences(s->dev, 1, &s->done[i], VK_TRUE, UINT64_MAX); FP_OUT; }   // the last copy out of this image (a present after a window change)
             pthread_mutex_unlock(&present_mu);
             if (waiting) { VLOG("guest vkAcquireNextImageKHR: a window again after %d waits", waiting); waiting = 0; }
@@ -508,7 +579,8 @@ static VkResult guest_vkQueuePresentKHR(VkQueue q, const VkPresentInfoKHR *info)
         if (info->pResults) for (uint32_t i = 0; i < info->swapchainCount; ++i) info->pResults[i] = VK_ERROR_SURFACE_LOST_KHR;
         return VK_ERROR_SURFACE_LOST_KHR;
     }
-    uint32_t i = info->pImageIndices[0], j = i;
+    uint32_t i = info->pImageIndices[0], j = s->held[i] ? s->real_of[i] : i;   // the real image its acquire took
+    s->held[i] = 0;
     VkSemaphore own = VK_NULL_HANDLE;
     VkResult r = VK_SUCCESS;
     // The guest's image i goes to real image i, which its acquire took. After a window change that real image is not acquired: the host takes one
@@ -731,6 +803,7 @@ int vka_guest_enabled(void) {
 static void *guest_vkGetInstanceProcAddr(VkInstance instance, const char *name);
 static void *guest_vkGetDeviceProcAddr(VkDevice device, const char *name);
 static void *wrapped(const char *name) {
+    void *rs = rs_wrapped(name); if (rs) return rs;   // render passes around transfers (vka_guest_rpsplit.h)
     if (!strcmp(name, "vkCreateInstance")) return (void *)create_bs;
     if (!strcmp(name, "vkEnumerateInstanceExtensionProperties")) return enumerate;
     if (!strcmp(name, "vkCreateViSurfaceNN")) return (void *)surface_bs;
@@ -751,6 +824,7 @@ static void *wrapped(const char *name) {
     WRAPPED_FP(vkCreateDevice, , , )
     WRAPPED_FP(vkQueueSubmit, , , )
     WRAPPED_FP(vkQueueWaitIdle, , , )
+    WRAPPED_FP(vkCreateShaderModule, , , )
 #undef WRAPPED_FP
     return NULL;
 }

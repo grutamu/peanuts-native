@@ -176,7 +176,7 @@ final class Pack {
             Pack pack = read(dir);
             if (bank.length == 2 && bank[0].equals("vulkan")) {   // PEANUTS: guest_vulkan (Hades): the game reads its SPIR-V from the RomFS; the identity is the whole check
                 if (!pack.titleId.equals(prof.titleId) || !java.util.Arrays.asList(pack.modules).contains("main")
-                        || !bank[1].equals(BuildCheck.builds(pack).get("main")) || pack.program != Profile.program(prof.titleId))
+                        || !java.util.Arrays.asList(bank[1].split(",")).contains(BuildCheck.builds(pack).get("main")) || pack.program != Profile.program(prof.titleId))   // any listed main build
                     return "This pack is not for the registered guest Vulkan build.";
                 return null;
             }

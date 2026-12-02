@@ -118,6 +118,14 @@ public final class PackFindJvmTest {
         File meta = new File(dir, "pack.tsv");
         write(meta, Files.readString(meta.toPath()).replace("main=abcd", "main=dcba"));
         check(Pack.libraryProblem(dir, id) != null, "another main build rejected");
+        // a row with two main builds takes either, and no other
+        String two = "0100FD8022DAA000";
+        for (String main : new String[] {"abcd", "ef01"}) {
+            pack(dir, two, main, BuildConfig.NX_DMSH_VK_CHAIN);
+            check(Pack.guestVulkan(two) && Pack.libraryProblem(dir, two) == null, "listed main build " + main);
+        }
+        write(meta, Files.readString(meta.toPath()).replace("main=ef01", "main=dcba"));
+        check(Pack.libraryProblem(dir, two) != null, "an unlisted main build rejected");
     }
 
     static void finder(File t) throws IOException {
